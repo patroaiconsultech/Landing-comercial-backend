@@ -1,0 +1,43 @@
+name: MULTI R07 - HTTPS staging read-only
+on:
+  push:
+    branches: [qa/multi-r07-https-20261209]
+    paths: ['.github/workflows/multi-r07-https.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  https:
+    if: github.ref == 'refs/heads/qa/multi-r07-https-20261209'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check staging without inference
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import urllib.request
+          frontend = 'https://landing-comercial-frontend-staging.up.railway.app'
+          backend = 'https://landing-comercial-backend-staging.up.railway.app'
+          checks = [
+              ('Frontend health', frontend+'/healthz', lambda b: json.loads(b).get('frontend') == 'ok'),
+              ('Backend health', backend+'/healthz', lambda b: json.loads(b).get('ok') is True),
+              ('Multiplica landing', frontend+'/multiplica/', lambda b: b'Multiplica' in b),
+              ('MULTI disabled via backend', backend+'/v1/public/multiplica/chat/status', lambda b: json.loads(b).get('available') is False),
+              ('MULTI disabled via frontend', frontend+'/v1/public/multiplica/chat/status', lambda b: json.loads(b).get('available') is False),
+              ('Commercial status via proxy', frontend+'/v1/public/chat/status', lambda b: isinstance(json.loads(b).get('available'), bool)),
+          ]
+          failures = 0
+          for name, url, check in checks:
+              try:
+                  with urllib.request.urlopen(url, timeout=20) as r:
+                      ok = r.status == 200 and r.geturl().startswith(url) and check(r.read(2_000_000))
+              except Exception as e:
+                  ok = False
+                  print(type(e).__name__)
+              print(f'{name}: {"PASS" if ok else "FAIL"}')
+              failures += not ok
+          print(f'{len(checks)-failures}/{len(checks)} PASS; GET only; no provider requests issued')
+          raise SystemExit(bool(failures))
+          PY
