@@ -1,0 +1,30 @@
+name: MULTI R05 offline checks
+on:
+  push:
+    branches: [feat/multiplica-agent-r04]
+    paths:
+      - '.github/workflows/multi-r05.yml'
+      - 'test_multiplica.py'
+      - 'tests/test_multiplica.cjs'
+      - 'app.py'
+      - 'multiplica/index.html'
+      - 'default.conf.template'
+permissions:
+  contents: read
+jobs:
+  focal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-test.txt
+      - run: python -m unittest -v test_multiplica
+        env:
+          CHAT_ENABLED: 'false'
+          MULTIPLICA_CHAT_ENABLED: 'false'
+          OPENAI_API_KEY: ''
