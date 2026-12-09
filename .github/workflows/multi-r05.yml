@@ -28,3 +28,28 @@ jobs:
           CHAT_ENABLED: 'false'
           MULTIPLICA_CHAT_ENABLED: 'false'
           OPENAI_API_KEY: ''
+      - name: Regressions of original public API without outbound provider
+        run: |
+          python - <<'PY'
+          import unittest
+          from unittest.mock import patch
+          from test_app import TestApi
+          names = [
+              "test_disabled_explicit",
+              "test_real_path_uses_provider_no_fake_answer",
+              "test_consent_required",
+              "test_blocks_external_origin",
+              "test_limits_requests",
+              "test_invalid_fields_rejected",
+              "test_provider_error_is_not_faked",
+              "test_request_size_protected",
+              "test_disallow_robots",
+              "test_missing_key_protects_provider",
+          ]
+          suite = unittest.TestSuite(TestApi(name) for name in names)
+          with patch("app.urlopen", side_effect=AssertionError("Outbound provider forbidden in CI")):
+              result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
+      - name: Print focal SHA256 integrity record
+        run: sha256sum app.py test_multiplica.py .github/workflows/multi-r05.yml
