@@ -5,6 +5,7 @@ import os
 from decimal import Decimal, ROUND_CEILING
 from urllib.request import Request, urlopen
 import psycopg
+import certifi
 
 class Unavailable(RuntimeError):
     pass
@@ -59,7 +60,8 @@ def reserve_amount(body):
     return int((Decimal(size)*Decimal("0.25") + Decimal(350)*Decimal("1.10")).to_integral_value(rounding=ROUND_CEILING))
 
 def connection(c):
-    return psycopg.connect(c.dsn, connect_timeout=3,
+    return psycopg.connect(c.dsn, sslmode="verify-full",
+                           sslrootcert=certifi.where(), connect_timeout=25,
                            options="-c statement_timeout=3000 -c lock_timeout=2000")
 
 def ready(c):
