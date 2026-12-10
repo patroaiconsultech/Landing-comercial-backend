@@ -1,0 +1,42 @@
+name: MULTI R15 - Ledger integrity LAB
+on:
+  push:
+    branches: [qa/multi-r15-ledger-integrity]
+    paths: ['.github/workflows/multi-r15-ledger-lab.yml','multi_runtime.py','multi_r15_ledger.sql','test_multi_r15_ledger_lab.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ledger:
+    if: github.ref == 'refs/heads/qa/multi-r15-ledger-integrity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: lab_admin
+          POSTGRES_PASSWORD: lab-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lab_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Preserve application entrypoint and commercial code
+        run: git diff --exit-code 8aa70a4ef5e5dd4a243705eca31d4146fe4a72b2 HEAD -- app.py commercial dashboard diagnosis requirements.txt
+      - name: Validate focal ledger authority in disposable lab
+        run: python -m unittest -v test_multi_r15_ledger_lab
+      - name: Record focal checksums
+        run: sha256sum multi_runtime.py multi_r15_ledger.sql test_multi_r15_ledger_lab.py docs/MULTI_R15_FOCAL_CLOSURE.md
