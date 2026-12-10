@@ -35,7 +35,7 @@ def settings(env=None):
         if not all(s.isascii() and s.isdecimal() and len(s) <= 7 for s in (b,n)):
             raise ValueError()
         b, n = int(b), int(n)
-        if not 1000 <= b <= 1000000 or not 1 <= n <= 100:
+        if (b, n) != (100000, 10):
             raise ValueError()
     except ValueError:
         raise Unavailable("explicit budget required") from None
@@ -65,30 +65,32 @@ def connection(c):
 def ready(c):
     try:
         with connection(c) as conn:
-            conn.execute("SELECT day, reserved_micro_usd, request_count FROM public.multi_daily_budget LIMIT 0")
+            row = conn.execute("""
+                SELECT current_database() = 'multi_budget',
+                       current_user = 'multi_runtime',
+                       has_schema_privilege(current_user, 'multi_ledger', 'USAGE'),
+                       has_function_privilege(current_user, 'multi_ledger.reserve_one()', 'EXECUTE'),
+                       NOT has_schema_privilege(current_user, 'multi_ledger', 'CREATE')
+            """).fetchone()
+            if row != (True, True, True, True, True):
+                return False
         return True
     except Exception:
         return False
 
 def reserve(c, amount):
-    if not 0 < amount <= c.budget:
+    if (c.budget, c.count) != (100000, 10) or not 0 < amount <= 6385:
         raise Exhausted("budget exhausted")
     try:
         with connection(c) as conn:
-            row = conn.execute("""
-                INSERT INTO public.multi_daily_budget AS q(day,reserved_micro_usd,request_count)
-                VALUES ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date,%s,1)
-                ON CONFLICT(day) DO UPDATE SET
-                   reserved_micro_usd=q.reserved_micro_usd+EXCLUDED.reserved_micro_usd,
-                   request_count=q.request_count+1
-                WHERE q.reserved_micro_usd+EXCLUDED.reserved_micro_usd <= %s
-                  AND q.request_count < %s
-                RETURNING request_count
-                """, (amount,c.budget,c.count)).fetchone()
-        # Exit commits before provider call. No refunds, including unknown outcomes.
+            identity = conn.execute("SELECT current_database(), current_user").fetchone()
+            if identity != ("multi_budget", "multi_runtime"):
+                raise Unavailable("unexpected storage identity")
+            row = conn.execute("SELECT multi_ledger.reserve_one()").fetchone()
+        # Durable commit before provider call; no automatic refund.
     except Exception:
         raise Unavailable("budget unavailable") from None
-    if row is None:
+    if row != (True,):
         raise Exhausted("budget exhausted")
 
 def respond(c, instructions, message, history):
