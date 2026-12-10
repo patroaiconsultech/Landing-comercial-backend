@@ -15,6 +15,11 @@ RUNTIME="postgresql://multi_runtime:synthetic-only@127.0.0.1:5432/multi_budget"
 def setUpModule():
     if os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RAILWAY_ENVIRONMENT_ID"):
         raise RuntimeError("Disposable CI only")
+    if os.getenv("MULTI_R19_TLS_LAB_CA"):
+        ca = Path(os.environ["MULTI_R19_TLS_LAB_CA"]).resolve(strict=True)
+        fixture_ca = patch.object(m.certifi, "where", return_value=str(ca))
+        fixture_ca.start()
+        unittest.addModuleCleanup(fixture_ca.stop)
     with psycopg.connect(ADMIN,autocommit=True) as c:
         assert c.execute("SHOW server_version_num").fetchone()[0]=="180006"
         c.execute("CREATE ROLE multi_runtime LOGIN PASSWORD 'synthetic-only' NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS")
@@ -42,6 +47,19 @@ class LedgerIntegrity(unittest.TestCase):
         with psycopg.connect(RUNTIME) as c:
             self.assertEqual(c.execute("SELECT current_database(),current_user").fetchone(),("multi_budget","multi_runtime"))
             self.assertEqual(c.execute("SELECT rolsuper,rolcreatedb,rolcreaterole,rolreplication,rolbypassrls FROM pg_roles WHERE rolname=current_user").fetchone(),(False,)*5)
+    def test_r19_verified_tls(self):
+        with m.connection(self.cfg) as c:
+            self.assertTrue(c.pgconn.ssl_in_use)
+            self.assertEqual(c.info.parameter_status("server_version").split(".")[0], "18")
+
+    def test_r19_untrusted_ca_fail_closed(self):
+        with patch.object(m.certifi, "where", return_value="/nonexistent-r19-ca.pem"), patch.object(m,"urlopen") as provider:
+            self.assertFalse(m.ready(self.cfg))
+            with self.assertRaises(m.Unavailable):
+                m.respond(self.cfg,"lab","lab",[])
+            provider.assert_not_called()
+        self.assertEqual(self.rows(),[])
+
     def test_fixed_amount(self):
         m.reserve(self.cfg,1)
         m.reserve(self.cfg,6385)
