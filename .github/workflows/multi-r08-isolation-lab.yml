@@ -1,0 +1,61 @@
+name: MULTI R08 - Economic isolation LAB
+on:
+  push:
+    branches: [qa/multi-r08-economic-isolation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focal:
+    if: github.ref == 'refs/heads/qa/multi-r08-economic-isolation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: multi_test
+          POSTGRES_PASSWORD: lab-only
+          POSTGRES_DB: multi_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U multi_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MULTI_TEST_DSN: postgresql://multi_test:lab-only@localhost:5432/multi_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Prepare disposable PostgreSQL schema
+        run: |
+          python - <<'PY'
+          import os, psycopg
+          with psycopg.connect(os.environ["MULTI_TEST_DSN"]) as c:
+              c.execute(open("multi_r08_schema.sql").read())
+          PY
+      - name: Verify unchanged commercial code against R05
+        run: |
+          python - <<'PY'
+          import ast, subprocess
+          old = ast.parse(subprocess.check_output(["git","show","d08f5fe315e99dff37ce80f1eb5565534a224739:app.py"],text=True))
+          new = ast.parse(open("app.py").read())
+          def defs(tree):
+              return {n.name:ast.dump(n) for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef))}
+          a,b=defs(old),defs(new)
+          names=set(a)-{"multi_enabled","multi_status","multi_chat"}
+          for name in sorted(names):
+              assert a[name]==b[name],name
+          print(f"PASS: {len(names)} original definitions preserved")
+          PY
+      - name: Execute physical budget and synthetic provider tests
+        run: python -m unittest -v test_multi_r08
+      - name: Print focal integrity
+        run: sha256sum app.py multi_runtime.py multi_r08_schema.sql test_multi_r08.py
