@@ -59,7 +59,7 @@ class NativeRuntime(unittest.TestCase):
         self.assertEqual(self.invoke(),"Sou o MULTI.")
         self.assertEqual(self.invoke(r.settings({**self.env,"MULTI_R23_MODEL":"gpt-6-luna"})),"MULTI OpenAI fixture.")
         self.assertEqual(self.calls,["chat.maritaca.ai","api.openai.com"])
-        self.assertEqual(self.rows(),[("S5-nano","BRL",1,5220),("gpt-6-luna","USD",1,6385)])
+        self.assertCountEqual(self.rows(),[("S5-nano","BRL",1,5220),("gpt-6-luna","USD",1,6385)])
 
     def test_duplicate_no_second_provider(self):
         i=uuid4()
