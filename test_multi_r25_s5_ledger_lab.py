@@ -10,6 +10,8 @@ import multi_r23c_runtime as r
 import test_multi_r23c_runtime_lab as native
 import test_multi_r23b_ledger_lab as lab
 from test_multi_r25_s5_contract import sample
+from fastapi.testclient import TestClient
+import app as webapp
 
 def setUpModule():
     if os.getenv("GITHUB_ACTIONS")!="true" or os.getenv("RAILWAY_ENVIRONMENT_ID"):
@@ -35,6 +37,7 @@ class S5Ledger(unittest.TestCase):
         def reply(req):
             self.calls+=1
             self.assertEqual(req.url.host,"chat.maritaca.ai")
+            self.assertEqual(req.headers["authorization"],"Bearer fixture-only")
             self.assertIn(("S5",self.calls,self.calls*64960),self.rows())
             return httpx.Response(200,json=sample(reason=reason,content=None if reason=="length" else "Full analysis"))
         return r.respond(self.c,"Institutional rules","Question",[],request_id=request or uuid4(),
@@ -66,6 +69,40 @@ class S5Ledger(unittest.TestCase):
         with self.assertRaises(r.Exhausted):
             self.invoke()
         self.assertFalse(lab.reserve(self.visitor))
+    def test_private_http_complete_and_incomplete(self):
+        env={**self.env,"RAILWAY_ENVIRONMENT_ID":"ed67413c-3a64-44cf-b355-4a1c0ca1ae05",
+             "RAILWAY_SERVICE_ID":"03650c0f-817a-4bb5-8dd7-97d9813cb586",
+             "MULTIPLICA_CHAT_ENABLED":"false","MULTI_R23_PILOT_ENABLED":"true",
+             "MULTI_R23_PILOT_ACCESS_CODE":"fixture-private-pilot-code-32-chars-only"}
+        headers={"X-Multi-Pilot-Code":env["MULTI_R23_PILOT_ACCESS_CODE"]}
+        request={"message":"Questão executiva","history":[],"language":"pt","consent":True}
+        original=r._send
+        calls=[]
+        def send(c,endpoint,body,transport=None):
+            def provider(req):
+                calls.append(body)
+                self.assertEqual(req.headers["authorization"],"Bearer fixture-only")
+                self.assertEqual(self.rows(),[("S5",len(calls),64960*len(calls))])
+                if len(calls)==1:
+                    return httpx.Response(200,json=sample(content="Análise "*500))
+                return httpx.Response(200,json=sample(reason="length",content=None,tokens=8192))
+            return original(c,endpoint,body,httpx.MockTransport(provider))
+        path="/v1/public/multiplica/chat"
+        with patch.dict(os.environ,env),patch.object(r,"_send",side_effect=send),TestClient(webapp.app) as client:
+            self.assertEqual(client.post(path,json=request).status_code,403)
+            self.assertEqual(client.post(path,json={**request,"consent":False},headers=headers).status_code,400)
+            self.assertEqual(client.get(path+"/status",headers=headers).json(),{"available":True})
+            full=client.post(path,json=request,headers=headers)
+            self.assertEqual(full.status_code,200)
+            self.assertEqual(full.json()["reply"],("Análise "*500).strip())
+            partial=client.post(path,json={**request,"language":"en"},headers=headers)
+            self.assertEqual(partial.status_code,200)
+            self.assertEqual(partial.json()["complete"],False)
+            self.assertEqual(partial.json()["reason"],"length")
+            self.assertIn("limit",partial.json()["reply"])
+            self.assertEqual(len(calls),2)
+            self.assertIn("700 palavras",calls[0]["messages"][0]["content"])
+            self.assertIn("English",calls[1]["messages"][0]["content"])
     def test_explicit_policy(self):
         with self.assertRaises(r.Unavailable):
             r.settings({**self.env,"MULTI_R23_POLICY":"R23B-100-10"})

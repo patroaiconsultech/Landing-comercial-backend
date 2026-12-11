@@ -15,6 +15,10 @@ class S5Contract(unittest.TestCase):
         b=n.prepare("Rules","Hello",[])
         self.assertEqual((b["model"],b["max_tokens"],b["reasoning_effort"]),("S5-nano",350,"none"))
         self.assertEqual(s.decode(sample("S5-nano",tokens=350),"S5-nano"),"Resposta completa")
+    def test_nano_complete_preserves_original_decoder(self):
+        d=sample("S5-nano",tokens=350)
+        d["usage"]["completion_tokens_details"]={"reasoning_tokens":None}
+        self.assertEqual(s.decode(d,"S5-nano"),n.decode(d))
     def test_no_truncation(self):
         answer="Análise "*1000
         self.assertEqual(s.decode(sample(content=answer),"S5"),answer.strip())

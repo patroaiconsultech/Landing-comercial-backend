@@ -11,7 +11,7 @@ import multi_runtime as legacy
 import multi_r23_maritaca_contract as maritaca
 import multi_r25_s5_contract as premium
 import logging
-_log = logging.getLogger(__name__)
+_log = logging.getLogger("uvicorn.error.multi")
 
 Unavailable = legacy.Unavailable
 Exhausted = legacy.Exhausted
@@ -113,7 +113,7 @@ def _send(c,endpoint,body,transport=None):
     # Explicit TLS trust store; no redirects, proxies, or automatic retries.
     context=ssl.create_default_context(cafile=certifi.where())
     with httpx.Client(verify=context,trust_env=False,follow_redirects=False,timeout=(httpx.Timeout(45.0,connect=5.0) if c.model=="S5" else 18.0),transport=transport) as client:
-        with client.stream("POST",endpoint,json=body,headers={"Authorization":("Key " if c.model in ("S5","S5-nano") else "Bearer ")+c.key}) as response:
+        with client.stream("POST",endpoint,json=body,headers={"Authorization":("Key " if c.model=="S5-nano" else "Bearer ")+c.key}) as response:
             if c.model in ("S5","S5-nano"):
                 _log.info("MULTI model=%s provider_http=%d",c.model,response.status_code)
             if response.status_code!=200:

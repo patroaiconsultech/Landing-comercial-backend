@@ -12,7 +12,7 @@ INPUT_ENVELOPE = nano.INPUT_ENVELOPE
 INPUT_PADDED = Decimal("1.00")
 OUTPUT_PADDED = Decimal("5.00")
 RESERVATION_MICRO_BRL = 64960
-_LOG = logging.getLogger(__name__)
+_LOG = logging.getLogger("uvicorn.error.multi.contract")
 
 class IncompleteResponse(nano.ContractError):
     """Validated provider length termination, not a complete answer."""
@@ -54,6 +54,11 @@ def decode(data, model):
         reason=choice["finish_reason"]
         if reason not in ("stop","length"):
             raise nano.ContractError("unexpected completion reason")
+        # The established Nano complete-response path retains its original contract.
+        if model==nano.MODEL and reason=="stop":
+            reply=nano.decode(data)
+            _LOG.info("MULTI model=%s finish_reason=stop prompt_tokens=%d completion_tokens=%d",model,data["usage"]["prompt_tokens"],data["usage"]["completion_tokens"])
+            return reply
         msg=choice["message"]
         if msg["role"]!="assistant" or msg.get("tool_calls") or msg.get("function_call"):
             raise nano.ContractError("unexpected response type")
@@ -78,6 +83,6 @@ def decode(data, model):
         if not isinstance(reply,str) or not reply.strip():
             raise nano.ContractError("empty response")
         _LOG.info("MULTI model=%s finish_reason=stop prompt_tokens=%d completion_tokens=%d",model,i,o)
-        return reply.strip() if model==MODEL else nano.decode(data)
+        return reply.strip()
     except (KeyError,TypeError,AttributeError,IndexError):
         raise nano.ContractError("invalid response") from None
