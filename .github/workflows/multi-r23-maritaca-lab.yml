@@ -1,0 +1,25 @@
+name: MULTI R23 - Maritaca offline contract
+on:
+  push:
+    branches: [qa/multi-r23-maritaca]
+    paths: ['.github/workflows/multi-r23-maritaca-lab.yml','multi_r23_maritaca_contract.py','test_multi_r23_maritaca_contract.py']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preserve R19 application and ledger
+        run: git diff --exit-code 24422107d67f52fe7461049b17c7e31b42e65656 HEAD -- app.py multi_runtime.py multi_r15_ledger.sql requirements.txt commercial dashboard diagnosis
+      - name: Offline contract tests
+        run: python -m unittest -v test_multi_r23_maritaca_contract
+      - name: Candidate checksums
+        run: sha256sum multi_r23_maritaca_contract.py test_multi_r23_maritaca_contract.py docs/MULTI_R23_BRAZILIAN_INTELLIGENCE.md
