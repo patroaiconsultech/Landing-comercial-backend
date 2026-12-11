@@ -1,0 +1,13 @@
+# MULTI R20 — Functional closure / supervised conversation gate
+DG00 evidence; independent acceptance and separate economic authorization pending.
+## Physical evidence
+- Runtime in Railway STAGING: 24422107d67f52fe7461049b17c7e31b42e65656, deployment 284fcfdc-79b0-4556-b8d3-e45be228b8b4 SUCCESS; R19 read-only operational Neon preflight previously PASS, 935 ms.
+- R20 test-only commit e73697a3248c3a381d858a418a1aa1676d4b70af; run 48784215968 job 149980229265 SUCCESS, 7/7. No existing application files changed.
+- Logs confirm disabled/status, consent, three language prompts/history, committed reservation before synthetic provider response, HTTP daily cap, timeout retention and storage failure with zero provider calls.
+- CI hashes: app.py b71adfbcd8d84afb1829f1fb9ddd9989af456af77ff88cdfb88f848f68f5927c; multi_runtime.py d7c4be74fc4b5f84670f3eabc75768d9d9179289d35d05d45cf37758d80a3f0d; SQL bc3451ea0ba168fdfdaf0b19449a226abd499d45ef2ceada95bb6cb6a17b21b3; R20 test 4835907b7d5ff7eb4af367a841b26f11d6e2aaa07686592493547234ae3975a4; workflow 2bfbeb1000e302cbeba5fb8463bd8664da5ae2d5a79637cc6f220c3c43f404b7. Values recorded by CI, not independently recalculated here.
+- Operational ledger remains empty (0 requests, 0 microUSD). Neon Free; 495 CU-seconds reported. Railway staged changes 0. Production deployment 4e286d9a-dfdf-4fc9-9d71-19f584bf72d7 remains SUCCESS.
+## Scope and next decision
+R20 uses disposable PostgreSQL with real TLS and a synthetic provider, not live Neon or actual model responses. R19 independently proves read-only runtime connectivity to live Neon. No public activation, no paid inference.
+Request AO-01 focal acceptance of the combined evidence, and a decision whether to require an additional integrated synthetic test against operational storage or authorize preparation of a private supervised real-conversation proof. No implicit waiver.
+Proposed real proof: one supervised PT-BR request with no personal data, using the dedicated MULTI key and exact ratified runtime, operational economic reservation before provider call, record response and ledger delta, maximum one reservation of 6385 microUSD (USD 0.006385 conservative reservation, not invoice guarantee). No retries or public flag enablement. Use a controlled one-shot execution with explicit authorization, verified credentials and no repeat-on-deploy behavior; actual execution channel still to be qualified. No automatic paid call in CI or pre-deploy. Separately assess HTTP timeouts, rate abuse, key/project separation and public activation gate.
+HOLD_PAID_INFERENCE | HOLD_PUBLIC_ACTIVATION | HOLD_PRODUCTION_CHANGE.
