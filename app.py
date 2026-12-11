@@ -239,7 +239,9 @@ def multi_enabled():
             and os.getenv("RAILWAY_SERVICE_ID")=="03650c0f-817a-4bb5-8dd7-97d9813cb586"
             and os.getenv("MULTIPLICA_CHAT_ENABLED","").lower()=="false"
             and os.getenv("MULTI_R23_PILOT_ENABLED","").lower()=="true"
-            and os.getenv("MULTI_R23_MODEL")=="S5-nano"
+            and (os.getenv("MULTI_R23_MODEL")=="S5-nano"
+                 or (os.getenv("MULTI_R23_MODEL")=="S5"
+                     and os.getenv("MULTI_R23_POLICY")=="R25-S5-100-10"))
             and code.isascii() and 32<=len(code)<=128)
 def _multi_authorized(request):
     given=request.headers.get("x-multi-pilot-code","")
@@ -273,9 +275,15 @@ async def multi_chat(req: ChatRequest, request: Request):
         raise HTTPException(status_code=429,detail="Serviço ocupado")
     try:
         lang={"pt":"português do Brasil","en":"English","es":"español"}[req.language]
-        reply=await asyncio.to_thread(multi_pilot.respond,multi_pilot.settings(),
-            MULTIPLICA_PROMPT.format(language=lang),req.message,[h.model_dump() for h in req.history],
+        config=multi_pilot.settings()
+        prompt=multi_pilot.premium.instructions(MULTIPLICA_PROMPT.format(language=lang), config.model)
+        reply=await asyncio.to_thread(multi_pilot.respond,config,
+            prompt,req.message,[h.model_dump() for h in req.history],
             request_id=_multi_uuid4(),verified_visitor_id=_MULTI_PILOT_VISITOR)
+    except multi_pilot.premium.IncompleteResponse:
+        return JSONResponse({"reply":multi_pilot.premium.incomplete_notice(req.language),
+                             "source":"ai","complete":False,"reason":"length"},
+                            headers={"Cache-Control":"no-store"})
     except multi_pilot.Exhausted:
         raise HTTPException(status_code=429,detail="Limite temporário atingido") from None
     except multi_pilot.Unavailable:
