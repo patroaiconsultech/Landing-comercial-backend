@@ -1,0 +1,42 @@
+name: MULTI R23B - Multimodel economic ledger LAB
+on:
+  push:
+    branches: [qa/multi-r23b-economic-lab]
+    paths: ['.github/workflows/multi-r23b-ledger-lab.yml','multi_r23b_ledger_lab.sql','test_multi_r23b_ledger_lab.py']
+permissions:
+  contents: read
+jobs:
+  economic-ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: lab_admin
+          POSTGRES_PASSWORD: lab-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lab_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Preserve R19 and R23A
+        run: git diff --exit-code a0427f8336962c4fb12071f2fa5466d4731ea5b8 HEAD -- app.py multi_runtime.py multi_r15_ledger.sql multi_r23_maritaca_contract.py test_multi_r23_maritaca_contract.py requirements.txt commercial dashboard diagnosis
+      - name: Maritaca contract regression
+        run: python -m unittest -v test_multi_r23_maritaca_contract
+      - name: Disposable economic ledger qualification
+        run: python -m unittest -v test_multi_r23b_ledger_lab
+      - name: Record evidence
+        run: sha256sum multi_r23b_ledger_lab.sql test_multi_r23b_ledger_lab.py docs/MULTI_R23B_ECONOMIC_GOVERNANCE.md .github/workflows/multi-r23b-ledger-lab.yml
