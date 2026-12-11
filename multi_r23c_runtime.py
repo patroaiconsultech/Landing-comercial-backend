@@ -9,6 +9,9 @@ import httpx
 import certifi
 import multi_runtime as legacy
 import multi_r23_maritaca_contract as maritaca
+import multi_r25_s5_contract as premium
+import logging
+_log = logging.getLogger(__name__)
 
 Unavailable = legacy.Unavailable
 Exhausted = legacy.Exhausted
@@ -22,7 +25,7 @@ class Config:
 def settings(env=None):
     e = os.environ if env is None else env
     model = e.get("MULTI_R23_MODEL","")
-    names = {"S5-nano":"MULTI_MARITACA_API_KEY","gpt-6-luna":"MULTI_OPENAI_API_KEY"}
+    names = {"S5-nano":"MULTI_MARITACA_API_KEY","S5":"MULTI_MARITACA_API_KEY","gpt-6-luna":"MULTI_OPENAI_API_KEY"}
     if model not in names:
         raise Unavailable("explicit model required")
     name = names[model]
@@ -33,7 +36,7 @@ def settings(env=None):
     dsn = e.get("MULTI_BUDGET_DATABASE_URL","").strip()
     if not dsn.startswith(("postgresql://","postgres://")) or dsn==e.get("DATABASE_URL","").strip():
         raise Unavailable("dedicated ledger required")
-    if e.get("MULTI_R23_POLICY")!="R23B-100-10":
+    if e.get("MULTI_R23_POLICY") != (premium.POLICY if model=="S5" else "R23B-100-10"):
         raise Unavailable("explicit economic policy required")
     return Config(key,dsn,model)
 
@@ -48,11 +51,18 @@ def _qualified(conn):
     """).fetchone()
     return row == (True,)*7
 
+def _model_qualified(conn,c):
+    if not _qualified(conn):
+        return False
+    if c.model != "S5":
+        return True
+    return conn.execute("""SELECT CASE WHEN to_regprocedure(\'multi_r23_ledger.reserve_s5(uuid,uuid,text)\') IS NULL THEN false ELSE has_function_privilege(current_user,\'multi_r23_ledger.reserve_s5(uuid,uuid,text)\',\'EXECUTE\') END""").fetchone() == (True,)
+
 def ready(c):
     try:
         with legacy.connection(c) as conn:
             conn.execute("SET TRANSACTION READ ONLY")
-            return bool(conn.pgconn.ssl_in_use and _qualified(conn))
+            return bool(conn.pgconn.ssl_in_use and _model_qualified(conn,c))
     except Exception:
         return False
 
@@ -62,10 +72,11 @@ def reserve(c, request_id, verified_visitor_id):
         raise Unavailable("verified admission identity required")
     try:
         with legacy.connection(c) as conn:
-            if not conn.pgconn.ssl_in_use or not _qualified(conn):
+            if not conn.pgconn.ssl_in_use or not _model_qualified(conn,c):
                 raise Unavailable("ledger cutover incomplete")
-            row = conn.execute("SELECT multi_r23_ledger.reserve(%s,%s,%s)",
-                               (request_id,verified_visitor_id,c.model)).fetchone()
+            query = ("SELECT multi_r23_ledger.reserve_s5(%s,%s,%s)" if c.model=="S5"
+                     else "SELECT multi_r23_ledger.reserve(%s,%s,%s)")
+            row = conn.execute(query,(request_id,verified_visitor_id,c.model)).fetchone()
         # Successful exit from connection context commits before network.
     except Exception:
         raise Unavailable("reservation unavailable") from None
@@ -74,6 +85,8 @@ def reserve(c, request_id, verified_visitor_id):
 
 def _body(c, instructions, message, history):
     try:
+        if c.model == "S5":
+            return maritaca.ENDPOINT,premium.prepare(instructions,message,history)
         candidate = maritaca.prepare(instructions,message,history)
         if c.model == "S5-nano":
             return maritaca.ENDPOINT,candidate
@@ -86,8 +99,8 @@ def _body(c, instructions, message, history):
     raise Unavailable("unapproved model")
 
 def _decode(c,data):
-    if c.model=="S5-nano":
-        return maritaca.decode(data)
+    if c.model in ("S5","S5-nano"):
+        return premium.decode(data,c.model)
     if data.get("status")!="completed":
         raise ValueError("incomplete response")
     reply="\n".join(p["text"] for item in data.get("output",[]) if item.get("type")=="message"
@@ -99,8 +112,10 @@ def _decode(c,data):
 def _send(c,endpoint,body,transport=None):
     # Explicit TLS trust store; no redirects, proxies, or automatic retries.
     context=ssl.create_default_context(cafile=certifi.where())
-    with httpx.Client(verify=context,trust_env=False,follow_redirects=False,timeout=18.0,transport=transport) as client:
-        with client.stream("POST",endpoint,json=body,headers={"Authorization":("Key " if c.model=="S5-nano" else "Bearer ")+c.key}) as response:
+    with httpx.Client(verify=context,trust_env=False,follow_redirects=False,timeout=(httpx.Timeout(45.0,connect=5.0) if c.model=="S5" else 18.0),transport=transport) as client:
+        with client.stream("POST",endpoint,json=body,headers={"Authorization":("Key " if c.model in ("S5","S5-nano") else "Bearer ")+c.key}) as response:
+            if c.model in ("S5","S5-nano"):
+                _log.info("MULTI model=%s provider_http=%d",c.model,response.status_code)
             if response.status_code!=200:
                 raise ValueError("provider status")
             chunks=bytearray()
@@ -116,6 +131,9 @@ def respond(c, instructions, message, history, *, request_id, verified_visitor_i
     reserve(c,request_id,verified_visitor_id)
     try:
         return _decode(c,_send(c,endpoint,body,transport))
+    except premium.IncompleteResponse:
+        # A valid length termination is not provider downtime. Reservation remains spent.
+        raise
     except Exception:
         # No refund, retry or alternate provider following ambiguous outcome.
         raise Unavailable("provider unavailable") from None
