@@ -31,7 +31,7 @@ def incomplete_notice(language):
 
 def prepare(rules, message, history):
     body = nano.prepare(rules,message,history)
-    body.update(model=MODEL,max_tokens=MAX_OUTPUT,reasoning_effort="xhigh")
+    body.update(model=MODEL,max_tokens=MAX_OUTPUT,reasoning_effort="medium")
     if len(json.dumps(body,ensure_ascii=False).encode("utf-8"))+8192 > INPUT_ENVELOPE:
         raise nano.ContractError("input envelope exceeded")
     return body

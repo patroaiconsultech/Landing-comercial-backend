@@ -2,7 +2,7 @@ name: MULTI R25 - Focal qualification LAB
 on:
   push:
     branches: [qa/multi-r24-s5-quality]
-    paths: ['.github/workflows/multi-r25-focal-lab.yml','multi_r23c_runtime.py','test_multi_r25_temporal.py']
+    paths: ['.github/workflows/multi-r25-focal-lab.yml','multi_r23c_runtime.py','test_multi_r25_temporal.py','multi_r25_s5_contract.py','test_multi_r25_s5_contract.py']
   workflow_dispatch:
 permissions:
   contents: read

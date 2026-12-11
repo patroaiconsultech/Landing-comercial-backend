@@ -8,7 +8,7 @@ def sample(model="S5",reason="stop",content="Resposta completa",tokens=6000):
 class S5Contract(unittest.TestCase):
     def test_premium_body(self):
         b=s.prepare("Institutional rules","Question",[])
-        self.assertEqual((b["model"],b["reasoning_effort"],b["max_tokens"]),("S5","xhigh",8192))
+        self.assertEqual((b["model"],b["reasoning_effort"],b["max_tokens"]),("S5","medium",8192))
         self.assertEqual((b["n"],b["stream"],b["web_search"],b["tool_choice"]),(1,False,False,"none"))
         self.assertNotIn("tools",b)
     def test_nano_unchanged(self):
