@@ -1,0 +1,121 @@
+"""R23C unmounted runtime candidate. No automatic fallback or retry."""
+from dataclasses import dataclass, field
+from uuid import UUID
+from types import SimpleNamespace
+import json
+import ssl
+import os
+import httpx
+import certifi
+import multi_runtime as legacy
+import multi_r23_maritaca_contract as maritaca
+
+Unavailable = legacy.Unavailable
+Exhausted = legacy.Exhausted
+
+@dataclass(frozen=True)
+class Config:
+    key: str = field(repr=False)
+    dsn: str = field(repr=False)
+    model: str
+
+def settings(env=None):
+    e = os.environ if env is None else env
+    model = e.get("MULTI_R23_MODEL","")
+    names = {"S5-nano":"MULTI_MARITACA_API_KEY","gpt-6-luna":"MULTI_OPENAI_API_KEY"}
+    if model not in names:
+        raise Unavailable("explicit model required")
+    name = names[model]
+    key = e.get(name,"").strip()
+    other = ["OPENAI_API_KEY","MARITACA_API_KEY","PLATFORM_MARITACA_API_KEY"] + [v for v in names.values() if v!=name]
+    if not key or any(key==e.get(k,"").strip() for k in other):
+        raise Unavailable("dedicated credential required")
+    dsn = e.get("MULTI_BUDGET_DATABASE_URL","").strip()
+    if not dsn.startswith(("postgresql://","postgres://")) or dsn==e.get("DATABASE_URL","").strip():
+        raise Unavailable("dedicated ledger required")
+    if e.get("MULTI_R23_POLICY")!="R23B-100-10":
+        raise Unavailable("explicit economic policy required")
+    return Config(key,dsn,model)
+
+def _qualified(conn):
+    row = conn.execute("""
+        SELECT current_database()='multi_budget', current_user='multi_runtime',
+        has_schema_privilege(current_user,'multi_r23_ledger','USAGE'),
+        has_function_privilege(current_user,'multi_r23_ledger.reserve(uuid,uuid,text)','EXECUTE'),
+        NOT has_function_privilege(current_user,'multi_ledger.reserve_one()','EXECUTE'),
+        NOT has_schema_privilege(current_user,'multi_r23_ledger','CREATE'),
+        NOT has_table_privilege(current_user,'multi_r23_ledger.reservations','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    """).fetchone()
+    return row == (True,)*7
+
+def ready(c):
+    try:
+        with legacy.connection(c) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            return bool(conn.pgconn.ssl_in_use and _qualified(conn))
+    except Exception:
+        return False
+
+def reserve(c, request_id, verified_visitor_id):
+    # IDs MUST come from an independently qualified trusted admission layer.
+    if type(request_id) is not UUID or type(verified_visitor_id) is not UUID:
+        raise Unavailable("verified admission identity required")
+    try:
+        with legacy.connection(c) as conn:
+            if not conn.pgconn.ssl_in_use or not _qualified(conn):
+                raise Unavailable("ledger cutover incomplete")
+            row = conn.execute("SELECT multi_r23_ledger.reserve(%s,%s,%s)",
+                               (request_id,verified_visitor_id,c.model)).fetchone()
+        # Successful exit from connection context commits before network.
+    except Exception:
+        raise Unavailable("reservation unavailable") from None
+    if row != (True,):
+        raise Exhausted("admission denied")
+
+def _body(c, instructions, message, history):
+    try:
+        candidate = maritaca.prepare(instructions,message,history)
+        if c.model == "S5-nano":
+            return maritaca.ENDPOINT,candidate
+        if c.model == "gpt-6-luna":
+            body = legacy.payload(c,instructions,message,[SimpleNamespace(**h) for h in history])
+            legacy.reserve_amount(body)
+            return "https://api.openai.com/v1/responses",body
+    except (ValueError,TypeError,Unavailable):
+        raise Unavailable("request outside contract") from None
+    raise Unavailable("unapproved model")
+
+def _decode(c,data):
+    if c.model=="S5-nano":
+        return maritaca.decode(data)
+    if data.get("status")!="completed":
+        raise ValueError("incomplete response")
+    reply="\n".join(p["text"] for item in data.get("output",[]) if item.get("type")=="message"
+                   for p in item.get("content",[]) if p.get("type")=="output_text" and isinstance(p.get("text"),str)).strip()
+    if not reply:
+        raise ValueError("empty response")
+    return reply[:2500]
+
+def _send(c,endpoint,body,transport=None):
+    # Explicit TLS trust store; no redirects, proxies, or automatic retries.
+    context=ssl.create_default_context(cafile=certifi.where())
+    with httpx.Client(verify=context,trust_env=False,follow_redirects=False,timeout=18.0,transport=transport) as client:
+        with client.stream("POST",endpoint,json=body,headers={"Authorization":"Bearer "+c.key}) as response:
+            if response.status_code!=200:
+                raise ValueError("provider status")
+            chunks=bytearray()
+            for part in response.iter_bytes():
+                chunks.extend(part)
+                if len(chunks)>100000:
+                    raise ValueError("response too large")
+    return json.loads(chunks)
+
+def respond(c, instructions, message, history, *, request_id, verified_visitor_id, transport=None):
+    # This function is NOT mounted on public HTTP routes in R23C.
+    endpoint,body=_body(c,instructions,message,history)
+    reserve(c,request_id,verified_visitor_id)
+    try:
+        return _decode(c,_send(c,endpoint,body,transport))
+    except Exception:
+        # No refund, retry or alternate provider following ambiguous outcome.
+        raise Unavailable("provider unavailable") from None
