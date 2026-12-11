@@ -8,7 +8,8 @@ import multi_r23c_runtime as runtime
 import test_multi_r23b_ledger_lab as lab
 import test_multi_r23c_runtime_lab as native
 # Reuse the original eight regression tests under the same module fixture.
-NativeRuntime = native.NativeRuntime
+class NativeRuntime(native.NativeRuntime):
+    pass
 PATH="/v1/public/multiplica/chat"
 CODE="fixture-private-pilot-code-32-chars-only"
 def setUpModule():
