@@ -2,7 +2,7 @@ name: MULTI R25 - Focal qualification LAB
 on:
   push:
     branches: [qa/multi-r24-s5-quality]
-    paths: ['.github/workflows/multi-r25-focal-lab.yml']
+    paths: ['.github/workflows/multi-r25-focal-lab.yml','multi_r23c_runtime.py','test_multi_r25_temporal.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 28aed2f31ccc38382e51f569a78c7a60dde68635
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -66,12 +66,14 @@ jobs:
           python -c 'import os,time,psycopg; time.sleep(2); c=psycopg.connect("postgresql://lab_admin:lab-only@127.0.0.1:5432/postgres",sslmode="verify-full",sslrootcert=os.environ["RUNNER_TEMP"]+"/multi-r19-tls/ca.crt"); assert c.pgconn.ssl_in_use; c.close()'
       - name: Verify exact candidate and run contract regressions
         run: |
-          test "$(git rev-parse HEAD)" = 28aed2f31ccc38382e51f569a78c7a60dde68635
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python -m unittest -v test_multi_r23_maritaca_contract test_multi_r25_s5_contract
           python -O -m unittest -v test_multi_r23_maritaca_contract test_multi_r25_s5_contract
+      - name: Premium transport deadline tests
+        run: python -m unittest -v test_multi_r25_temporal
       - name: Physical disposable TLS suite with simulated provider
         env:
           TEST_SUITE: ${{ matrix.suite }}
         run: python -m unittest -v "$TEST_SUITE"
       - name: Record focal checksums
-        run: sha256sum app.py multi_r23c_runtime.py multi_r25_s5_contract.py multi_r25_s5_ledger_proposal.sql test_multi_r24_pilot_lab.py test_multi_r25_s5_ledger_lab.py
+        run: sha256sum app.py multi_r23c_runtime.py multi_r25_s5_contract.py multi_r25_s5_ledger_proposal.sql test_multi_r24_pilot_lab.py test_multi_r25_s5_ledger_lab.py test_multi_r25_temporal.py

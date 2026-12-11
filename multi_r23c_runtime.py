@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 from uuid import UUID
 from types import SimpleNamespace
 import json
+import asyncio
+from time import monotonic
 import ssl
 import os
 import httpx
@@ -109,10 +111,36 @@ def _decode(c,data):
         raise ValueError("empty response")
     return reply[:2500]
 
+# Premium transport has a total asynchronous I/O deadline, not only
+# independent read timeouts. Admission keeps its original database limits.
+S5_PROVIDER_SECONDS = 90.0
+S5_ADMISSION_SECONDS = 35.0
+
+async def _send_s5(c,endpoint,body,transport=None):
+    async with asyncio.timeout(S5_PROVIDER_SECONDS):
+        context=ssl.create_default_context(cafile=certifi.where())
+        async with httpx.AsyncClient(verify=context,trust_env=False,
+                                    follow_redirects=False,
+                                    timeout=httpx.Timeout(S5_PROVIDER_SECONDS,connect=5.0),
+                                    transport=transport) as client:
+            async with client.stream("POST",endpoint,json=body,
+                                     headers={"Authorization":"Bearer "+c.key}) as response:
+                _log.info("MULTI model=S5 provider_http=%d",response.status_code)
+                if response.status_code!=200:
+                    raise ValueError("provider status")
+                chunks=bytearray()
+                async for part in response.aiter_bytes():
+                    chunks.extend(part)
+                    if len(chunks)>100000:
+                        raise ValueError("response too large")
+        return json.loads(chunks)
+
 def _send(c,endpoint,body,transport=None):
+    if c.model=="S5":
+        return asyncio.run(_send_s5(c,endpoint,body,transport))
     # Explicit TLS trust store; no redirects, proxies, or automatic retries.
     context=ssl.create_default_context(cafile=certifi.where())
-    with httpx.Client(verify=context,trust_env=False,follow_redirects=False,timeout=(httpx.Timeout(45.0,connect=5.0) if c.model=="S5" else 18.0),transport=transport) as client:
+    with httpx.Client(verify=context,trust_env=False,follow_redirects=False,timeout=18.0,transport=transport) as client:
         with client.stream("POST",endpoint,json=body,headers={"Authorization":("Key " if c.model=="S5-nano" else "Bearer ")+c.key}) as response:
             if c.model in ("S5","S5-nano"):
                 _log.info("MULTI model=%s provider_http=%d",c.model,response.status_code)
@@ -127,8 +155,12 @@ def _send(c,endpoint,body,transport=None):
 
 def respond(c, instructions, message, history, *, request_id, verified_visitor_id, transport=None):
     # This function is NOT mounted on public HTTP routes in R23C.
+    started=monotonic()
     endpoint,body=_body(c,instructions,message,history)
     reserve(c,request_id,verified_visitor_id)
+    if c.model=="S5" and monotonic()-started>=S5_ADMISSION_SECONDS:
+        _log.warning("MULTI model=S5 admission_deadline_elapsed")
+        raise Unavailable("admission deadline elapsed")
     try:
         return _decode(c,_send(c,endpoint,body,transport))
     except premium.IncompleteResponse:
