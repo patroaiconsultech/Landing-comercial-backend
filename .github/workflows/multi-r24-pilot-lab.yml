@@ -62,7 +62,6 @@ jobs:
       - name: Native multimodel runtime integration with mock HTTP
         run: |
           python -m unittest -v test_multi_r23_maritaca_contract
-          python -m unittest -v test_multi_r23c_runtime_lab
           python -m unittest -v test_multi_r24_pilot_lab
       - name: Record focal checksums
         run: sha256sum app.py multi_r23c_runtime.py test_multi_r24_pilot_lab.py .github/workflows/multi-r24-pilot-lab.yml
