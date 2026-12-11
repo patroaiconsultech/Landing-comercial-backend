@@ -1,0 +1,68 @@
+name: MULTI R24 - Private pilot LAB
+on:
+  push:
+    branches: [qa/multi-r24-private-pilot]
+    paths: ['.github/workflows/multi-r24-pilot-lab.yml','app.py','multi_r23c_runtime.py','test_multi_r24_pilot_lab.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tls-ledger:
+    if: github.ref == 'refs/heads/qa/multi-r24-private-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: lab_admin
+          POSTGRES_PASSWORD: lab-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lab_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Preserve product contract and commercial code
+        run: |
+          git diff --exit-code 24422107d67f52fe7461049b17c7e31b42e65656 HEAD -- commercial dashboard diagnosis requirements.txt multi_runtime.py multi_r15_ledger.sql
+          git diff --exit-code 3f6fcccc6ea2817c981922b53be70ce8c934c9a8 HEAD -- multi_r23_maritaca_contract.py multi_r23b_ledger_lab.sql test_multi_r23b_ledger_lab.py
+          python -c "import certifi,ssl; ssl.create_default_context(cafile=certifi.where())"
+      - name: Configure ephemeral TLS on local PostgreSQL service
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          CA_DIR="$RUNNER_TEMP/multi-r19-tls"
+          mkdir -p "$CA_DIR"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=MULTI-R19-LAB-CA -keyout "$CA_DIR/ca.key" -out "$CA_DIR/ca.crt"
+          openssl req -newkey rsa:2048 -nodes -subj /CN=127.0.0.1 -keyout "$CA_DIR/server.key" -out "$CA_DIR/server.csr"
+          printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > "$CA_DIR/server.ext"
+          openssl x509 -req -in "$CA_DIR/server.csr" -CA "$CA_DIR/ca.crt" -CAkey "$CA_DIR/ca.key" -CAcreateserial -days 1 -extfile "$CA_DIR/server.ext" -out "$CA_DIR/server.crt"
+          docker cp "$CA_DIR/server.crt" "$PG_CONTAINER:/tmp/r19-server.crt"
+          docker cp "$CA_DIR/server.key" "$PG_CONTAINER:/tmp/r19-server.key"
+          docker exec -u root "$PG_CONTAINER" sh -ec 'chown postgres:postgres /tmp/r19-server.*; chmod 600 /tmp/r19-server.key'
+          docker exec "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U lab_admin -d postgres -c "ALTER SYSTEM SET ssl_cert_file = '/tmp/r19-server.crt'"
+          docker exec "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U lab_admin -d postgres -c "ALTER SYSTEM SET ssl_key_file = '/tmp/r19-server.key'"
+          docker exec "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U lab_admin -d postgres -c "ALTER SYSTEM SET ssl = on"
+          docker exec "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U lab_admin -d postgres -c 'SELECT pg_reload_conf()'
+          echo "MULTI_R19_TLS_LAB_CA=$CA_DIR/ca.crt" >> "$GITHUB_ENV"
+          python -c 'import os,time,psycopg; time.sleep(2); c=psycopg.connect("postgresql://lab_admin:lab-only@127.0.0.1:5432/postgres",sslmode="verify-full",sslrootcert=os.environ["RUNNER_TEMP"]+"/multi-r19-tls/ca.crt"); assert c.pgconn.ssl_in_use; c.close()'
+      - name: Native multimodel runtime integration with mock HTTP
+        run: |
+          python -m unittest -v test_multi_r23_maritaca_contract
+          python -m unittest -v test_multi_r23c_runtime_lab
+          python -m unittest -v test_multi_r24_pilot_lab
+      - name: Record focal checksums
+        run: sha256sum app.py multi_r23c_runtime.py test_multi_r24_pilot_lab.py .github/workflows/multi-r24-pilot-lab.yml

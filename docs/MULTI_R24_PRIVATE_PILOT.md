@@ -1,0 +1,2 @@
+# R24 private pilot
+Functionality first. S5-nano only, single authorized pilot principal, STAGING only, legacy public flag false. Reuse existing R23B reservations, no new economic design. Key authentication follows successful metadata proof. Deployment requires reviewed R23B cutover and readiness predeploy, a private pilot code, frontend consent and access UI. No new paid inference, migration or deployment in this commit. Preserve legacy history and R23 reservations on rollback; do not reset spent quota. No public release.

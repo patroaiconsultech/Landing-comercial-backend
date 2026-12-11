@@ -35,7 +35,7 @@ class NativeRuntime(unittest.TestCase):
         body=json.loads(req.content)
         if req.url.host=="chat.maritaca.ai":
             assert req.url.path=="/api/chat/completions"
-            assert req.headers["authorization"]=="Bearer fixture-maritaca"
+            assert req.headers["authorization"]=="Key fixture-maritaca"
             assert body["model"]=="S5-nano" and body["max_tokens"]==350 and body["reasoning_effort"]=="none"
             assert body["messages"][0]["role"]=="system"
             assert ("S5-nano","BRL",1,5220) in self.rows()

@@ -100,7 +100,7 @@ def _send(c,endpoint,body,transport=None):
     # Explicit TLS trust store; no redirects, proxies, or automatic retries.
     context=ssl.create_default_context(cafile=certifi.where())
     with httpx.Client(verify=context,trust_env=False,follow_redirects=False,timeout=18.0,transport=transport) as client:
-        with client.stream("POST",endpoint,json=body,headers={"Authorization":"Bearer "+c.key}) as response:
+        with client.stream("POST",endpoint,json=body,headers={"Authorization":("Key " if c.model=="S5-nano" else "Bearer ")+c.key}) as response:
             if response.status_code!=200:
                 raise ValueError("provider status")
             chunks=bytearray()
